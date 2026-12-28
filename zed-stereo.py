@@ -10,14 +10,14 @@
 
 import cv2
 import argparse
-import sys
 import math
+import numpy as np
 
 import requests
 import configparser
 
-from zed_calibration import *
-from utils import *
+from zed_calibration import zed_camera_calibration, read_manual_calibration
+from utils import h_concatenate, v_concatenate
 
 ##########################################################################
 
@@ -104,11 +104,47 @@ def on_trackbar_null(value):
 
 ##########################################################################
 
+# calculate the pixel mappings to rectify the left and right images (of a
+# given size) from the camera calibration
+
+
+def get_rectification_maps(Kl, Dl, Kr, Dr, R, T, image_size):
+
+    RL, RR, PL, PR, Q, _, _ = cv2.stereoRectify(
+        Kl, Dl, Kr, Dr, image_size, R, T, alpha=-1)
+
+    mapL1, mapL2 = cv2.initUndistortRectifyMap(
+        Kl, Dl, RL, PL, image_size, cv2.CV_32FC1)
+    mapR1, mapR2 = cv2.initUndistortRectifyMap(
+        Kr, Dr, RR, PR, image_size, cv2.CV_32FC1)
+
+    return mapL1, mapL2, mapR1, mapR2, Q
+
+##########################################################################
+
+# correct for error in VGA factory supplied focal lengths for earlier
+# production ZED cameras (for a given size of full, left + right, image)
+
+
+def correct_vga_focal_length(fx, fy, Q, width, height):
+
+    fx = fx / 2.0
+    fy = fy / 2.0
+    Q[0][3] = -1 * (width / 4)
+    Q[1][3] = -1 * (height / 2)
+    Q[2][3] = fx
+    Q[3][3] = 0  # as Lcx == Rcx
+
+    return fx, fy, Q
+
+##########################################################################
+
 # parse command line arguments for camera ID and config
 
 
 parser = argparse.ArgumentParser(
-    description='Native live stereo from a StereoLabs ZED camera using factory calibration.')
+    description='Native live stereo from a StereoLabs ZED camera ' +
+    'using factory calibration.')
 parser.add_argument(
     "-c",
     "--camera_to_use",
@@ -136,7 +172,8 @@ parser.add_argument(
     "-fix",
     "--correct_focal_length",
     action='store_true',
-    help="correct for error in VGA factory supplied focal lengths for earlier production ZED cameras")
+    help="correct for error in VGA factory supplied focal lengths " +
+    "for earlier production ZED cameras")
 parser.add_argument(
     "-fill",
     "--fill_missing_disparity",
@@ -156,7 +193,8 @@ parser.add_argument(
     "-hs",
     "--sidebysideh",
     action='store_true',
-    help="display left image and disparity side by side horizontally (stacked)")
+    help="display left image and disparity side by side " +
+    "horizontally (stacked)")
 parser.add_argument(
     "-vs",
     "--sidebysidev",
@@ -177,7 +215,8 @@ parser.add_argument(
     "-lrl",
     "--leftrightleft",
     action='store_true',
-    help="perform left to right + right to left matching and least square filtering")
+    help="perform left to right + right to left matching " +
+    "and least square filtering")
 parser.add_argument(
     "--showcontrols",
     action='store_true',
@@ -202,10 +241,10 @@ if (args.serial > 0):
 
     if ((r.status_code == requests.codes.ok) and not ("ERROR" in r.text)):
 
-        with open("zed-cam-sn-" + str(args.serial) + ".conf", "w") as config_file:
-            config_file.write(r.text[0:])
-
         path_to_config_file = "zed-cam-sn-" + str(args.serial) + ".conf"
+
+        with open(path_to_config_file, "w") as config_file:
+            config_file.write(r.text[0:])
 
     else:
         print("Error - failed to retrieve camera config from: " + url)
@@ -226,8 +265,10 @@ elif (len(args.config_file_xml) > 0):
     manual_camera_calibration_available = True
 
 else:
-    print("Warning - no serial number or config file specified.")
+    print("Error - no serial number or config file specified.")
     print()
+    parser.print_help()
+    exit(1)
 
 ##########################################################################
 
@@ -292,7 +333,8 @@ print("t \t - toggle display centre target cross-hairs and depth")
 print("h \t - toggle horizontal side by side [left image | disparity]")
 print("v \t - toggle vertical side by side [left image | disparity]")
 print("o \t - toggle original live image display")
-print("w \t - toggle left->right + right->left weighted least squares filtering")
+print("w \t - toggle left->right + right->left",
+      "weighted least squares filtering")
 print("i \t - toggle disparity in-filling via interpolation")
 print("x \t - exit")
 print()
@@ -316,12 +358,8 @@ if (camera_calibration_available):
     # correct factory supplied values if specified
 
     if ((args.correct_focal_length) and (camera_mode == "VGA")):
-        fx = fx / 2.0
-        fy = fy / 2.0
-        Q[0][3] = -1 * (width / 4)
-        Q[1][3] = -1 * (height / 2)
-        Q[2][3] = fx
-        Q[3][3] = 0  # as Lcx == Rcx
+        fx, fy, Q = correct_vga_focal_length(fx, fy, Q, width, height)
+
 elif (manual_camera_calibration_available):
     fx, fy, B, Kl, Kr, R, T, Q, Dl, Dr = read_manual_calibration(
         path_to_config_file)
@@ -343,10 +381,13 @@ window_size = 21
 
 stereoProcessor = cv2.StereoSGBM_create(
     minDisparity=0,
-    numDisparities=max_disparity,  # max_disp has to be dividable by 16 f. E. HH 192, 256
+    # max_disp has to be dividable by 16 f. E. HH 192, 256
+    numDisparities=max_disparity,
     blockSize=window_size,
-    # P1=8 * window_size ** 2,       # 8*number_of_image_channels*SADWindowSize*SADWindowSize
-    # P2=32 * window_size ** 2,      # 32*number_of_image_channels*SADWindowSize*SADWindowSize
+    # 8*number_of_image_channels*SADWindowSize*SADWindowSize
+    # P1=8 * window_size ** 2,
+    # 32*number_of_image_channels*SADWindowSize*SADWindowSize
+    # P2=32 * window_size ** 2,
     # disp12MaxDiff=1,
     # uniquenessRatio=15,
     # speckleWindowSize=0,
@@ -406,15 +447,8 @@ if (zed_cam.isOpened()):
         cv2.setMouseCallback(
             windowNameD, on_mouse_display_depth_value, (fx, B))
 
-        RL, RR, PL, PR, Q, _, _ = cv2.stereoRectify(
-            Kl, Dl, Kr, Dr, grayL.shape[::-1], R, T, alpha=-1)
-
-        mapL1, mapL2 = cv2.initUndistortRectifyMap(
-            Kl, Dl, RL, PL, grayL.shape[::-1],
-            cv2.CV_32FC1)
-        mapR1, mapR2 = cv2.initUndistortRectifyMap(
-            Kr, Dr, RR, PR, grayR.shape[::-1],
-            cv2.CV_32FC1)
+        mapL1, mapL2, mapR1, mapR2, Q = get_rectification_maps(
+            Kl, Dl, Kr, Dr, R, T, grayL.shape[::-1])
 
     # if specified add trackbars
     if (args.showcontrols):
@@ -522,22 +556,23 @@ if (zed_cam.isOpened()):
         grayL = cv2.cvtColor(frameL, cv2.COLOR_BGR2GRAY)
         grayR = cv2.cvtColor(frameR, cv2.COLOR_BGR2GRAY)
 
-        # undistort and rectify based on the mappings (could improve interpolation
-        # and image border settings here)
+        # undistort and rectify based on the mappings (could improve
+        # interpolation and image border settings here)
 
         undistorted_rectifiedL = cv2.remap(
             frameL, mapL1, mapL2, cv2.INTER_LINEAR)
         undistorted_rectifiedR = cv2.remap(
             frameR, mapR1, mapR2, cv2.INTER_LINEAR)
 
-        # perform preprocessing - raise to the power, as this subjectively appears
-        # to improve subsequent disparity calculation
+        # perform preprocessing - raise to the power, as this subjectively
+        # appears to improve subsequent disparity calculation
 
         grayL = np.power(undistorted_rectifiedL, 0.75).astype('uint8')
         grayR = np.power(undistorted_rectifiedR, 0.75).astype('uint8')
 
         # compute disparity image from undistorted and rectified versions
-        # (which for reasons best known to the OpenCV developers is returned scaled by 16)
+        # (which for reasons best known to the OpenCV developers is returned
+        # scaled by 16)
 
         if (args.leftrightleft):
             displ = left_matcher.compute(
@@ -565,8 +600,8 @@ if (zed_cam.isOpened()):
         # scale the disparity to 8-bit for viewing
         # divide by 16 and convert to 8-bit image (then range of values should
         # be 0 -> max_disparity) but in fact is (-1 -> max_disparity - 1)
-        # so we fix this also using a initial threshold between 0 and max_disparity
-        # as disparity=-1 means no disparity available
+        # so we fix this also using a initial threshold between 0 and
+        # max_disparity as disparity=-1 means no disparity available
 
         _, disparity = cv2.threshold(
             disparity, 0, max_disparity * 16, cv2.THRESH_TOZERO)
@@ -586,7 +621,8 @@ if (zed_cam.isOpened()):
 
         if (args.colourmap):
             disparity_to_display = cv2.applyColorMap(
-                (disparity_scaled * (256. / max_disparity)).astype(np.uint8), cv2.COLORMAP_HOT)
+                (disparity_scaled * (256. / max_disparity)).astype(np.uint8),
+                cv2.COLORMAP_HOT)
         else:
             disparity_to_display = (
                 disparity_scaled * (256. / max_disparity)).astype(np.uint8)
@@ -594,14 +630,11 @@ if (zed_cam.isOpened()):
         # if requested draw target and display depth from centre of image
 
         if (args.showcentredepth):
-            cv2.line(disparity_to_display, (int(width / 4) - 20, int(height / 2)),
-                     (int(width / 4) + 20, int(height / 2)), (255, 255, 255), 2)
-            cv2.line(disparity_to_display, (int(width / 4), int(height / 2) - 20),
-                     (int(width / 4), int(height / 2) + 20), (255, 255, 255), 2)
-            cv2.line(frameL, (int(width / 4) - 20, int(height / 2)),
-                     (int(width / 4) + 20, int(height / 2)), (255, 255, 255), 2)
-            cv2.line(frameL, (int(width / 4), int(height / 2) - 20),
-                     (int(width / 4), int(height / 2) + 20), (255, 255, 255), 2)
+            x = int(width / 4)
+            y = int(height / 2)
+            for img in (disparity_to_display, frameL):
+                cv2.line(img, (x - 20, y), (x + 20, y), (255, 255, 255), 2)
+                cv2.line(img, (x, y - 20), (x, y + 20), (255, 255, 255), 2)
             if (disparity_scaled[int(height / 2), int(width / 4)]):
                 depth = fx * \
                     (B / disparity_scaled[int(height / 2), int(width / 4)])
@@ -670,7 +703,7 @@ if (zed_cam.isOpened()):
             list_widths = list(config_options_width.keys())
             list_heights = list(config_options_height.keys())
 
-            for (width_resolution, config_name) in config_options_width.items():
+            for (width_resolution, _) in config_options_width.items():
 
                 if (list_widths[pos % len(list_widths)] == width):
 
@@ -680,9 +713,11 @@ if (zed_cam.isOpened()):
                     # get new camera resolution
 
                     width_new = next(
-                        key for key, value in config_options_width.items() if value == camera_mode)
+                        key for key, value in config_options_width.items()
+                        if value == camera_mode)
                     height_new = next(
-                        key for key, value in config_options_height.items() if value == camera_mode)
+                        key for key, value in config_options_height.items()
+                        if value == camera_mode)
 
                     print(
                         "Changing camera config to use: ",
@@ -726,6 +761,20 @@ if (zed_cam.isOpened()):
             if (camera_calibration_available):
                 fx, fy, B, Kl, Kr, R, T, Q = zed_camera_calibration(
                     cam_calibration, camera_mode, width, height)
+
+                # correct factory supplied values if specified
+
+                if ((args.correct_focal_length) and (camera_mode == "VGA")):
+                    fx, fy, Q = correct_vga_focal_length(
+                        fx, fy, Q, width, height)
+
+                # update rectification and depth display to match
+
+                mapL1, mapL2, mapR1, mapR2, Q = get_rectification_maps(
+                    Kl, Dl, Kr, Dr, R, T, (int(width / 2), height))
+
+                cv2.setMouseCallback(
+                    windowNameD, on_mouse_display_depth_value, (fx, B))
 
     # release camera
 

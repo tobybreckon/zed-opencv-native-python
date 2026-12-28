@@ -1,5 +1,7 @@
 # Stereolabs ZED -  OpenCV Native Capture in Python
 
+![Python - PEP8](https://github.com/tobybreckon/zed-opencv-native-python/workflows/Python%20-%20PEP8/badge.svg)
+
 ![alt text](https://raw.githubusercontent.com/apennisi/ZedCameraGrabber/master/images/zed.jpg)
 
 This sample shows how to capture rectified images and compute the scene disparity/depth with the StereoLabs ZED (or ZED-M) Stereo Camera and OpenCV, **without the ZED SDK**, using only Python. It is inspired by the C++version of the same available from [stereolabs](https://github.com/stereolabs/zed-opencv-native). As the images supplied from the ZED stereo camera are already rectified (from factory calibration), we do not always need to use the calibration to rectify the images further* before performing the disparity calculation but the intrinsics and extrinsics (camera matrix _K_, focal length _f_, and baseline, _B_) are required for subsequent depth (distance) recovery.
@@ -10,7 +12,7 @@ Alternatively, if you want to use OpenCV with the ZED SDK features, check out th
 
 In addition to manufacturer supplied calibration files, the ```-xml``` option alternatively facilitates the use of ```calibration.xml``` files generated via a 5-stage chessboard target based, manual calibration process performed using the [stereo_sgbm.py](https://github.com/tobybreckon/python-examples-cv/blob/master/stereo_sgbm.py) example tool from our [python-examples-cv](https://github.com/tobybreckon/python-examples-cv/blob/master/stereo_sgbm.py) teaching repository.
 
-Developed to support teaching within the undergraduate Computer Science programme at [Durham University](http://www.durham.ac.uk) (UK) by [Prof. Toby Breckon](https://breckon.org/toby/). All tested with [OpenCV](http://www.opencv.org) 4.x and Python 3.x.
+Developed to support teaching within the undergraduate Computer Science programme at [Durham University](http://www.durham.ac.uk) (UK) by [Prof. Toby Breckon](https://breckon.org/toby/). All tested with [OpenCV](http://www.opencv.org) 4.x / 5.x and Python 3.x.
 
 ---
 

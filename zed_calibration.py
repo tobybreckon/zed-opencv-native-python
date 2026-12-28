@@ -38,7 +38,8 @@ def zed_camera_calibration(
         right = camera_calibration['RIGHT_CAM_' + camera_mode]
         common = camera_calibration['STEREO']
     except BaseException:
-        print("Error - specified config file does not contain valid ZED config.")
+        print("Error - specified config file does not contain",
+              "valid ZED config.")
         exit(1)
 
     # [LEFT_CAM_xxx] - intrinsics
@@ -65,7 +66,8 @@ def zed_camera_calibration(
 
         Lp1 = float(left['p1'])
         Lp2 = float(left['p2'])
-        distCoeffsL = np.array([[Lk1], [Lk2], [Lk3], [Lp1], [Lp2]])
+        distCoeffsL = np.array(  # noqa: F841
+            [[Lk1], [Lk2], [Lk3], [Lp1], [Lp2]])
 
     # [RIGHT_CAM_xxx]  - intrinsics
 
@@ -75,12 +77,12 @@ def zed_camera_calibration(
     Rcy = float(right['cy'])
     Rk1 = float(right['k1'])
     Rk2 = float(right['k2'])
-    Rk3 = float(left['k3'])
+    Rk3 = float(right['k3'])
     try:
 
         # handle newer ZED model conf formats
 
-        Rk4 = float(left['k4'])
+        Rk4 = float(right['k4'])
         Rk5 = 0
         distCoeffsR = np.array([[Rk1], [Rk2], [Rk3], [Rk4], [Rk5]])
 
@@ -88,9 +90,10 @@ def zed_camera_calibration(
 
         # handle older ZED model conf formats
 
-        Rp1 = float(left['p1'])
-        Rp2 = float(left['p2'])
-        distCoeffsR = np.array([[Rk1], [Rk2], [Rk3], [Rp1], [Rp2]])
+        Rp1 = float(right['p1'])
+        Rp2 = float(right['p2'])
+        distCoeffsR = np.array(  # noqa: F841
+            [[Rk1], [Rk2], [Rk3], [Rp1], [Rp2]])
 
     # define intrinsic camera matrices, K for {left, right} caneras
 
@@ -135,7 +138,8 @@ def zed_camera_calibration(
 
     # N.B.  ZED camera are pre-rectified
 
-    return Lfx, Lfy, Baseline, K_CameraMatrix_left, K_CameraMatrix_right, R, T, Q
+    return (Lfx, Lfy, Baseline, K_CameraMatrix_left, K_CameraMatrix_right,
+            R, T, Q)
 
 
 ##########################################################################
@@ -169,11 +173,12 @@ def read_manual_calibration(calibration_file):
             Dl = f.getNode("distort_l").mat()
             Dr = f.getNode("distort_r").mat()
         except BaseException:
-            print(
-                "Error - specified XML config file does not contain valid camera config.")
+            print("Error - specified XML config file does not contain",
+                  "valid camera config.")
             exit(1)
 
-        return Lfx, Lfy, Baseline, K_CameraMatrix_left, K_CameraMatrix_right, R, T, Q, Dl, Dr
+        return (Lfx, Lfy, Baseline, K_CameraMatrix_left, K_CameraMatrix_right,
+                R, T, Q, Dl, Dr)
 
     else:
         print("Error - cannot open specified XML config file.")
