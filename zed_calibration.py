@@ -77,12 +77,12 @@ def zed_camera_calibration(
     Rcy = float(right['cy'])
     Rk1 = float(right['k1'])
     Rk2 = float(right['k2'])
-    Rk3 = float(left['k3'])
+    Rk3 = float(right['k3'])
     try:
 
         # handle newer ZED model conf formats
 
-        Rk4 = float(left['k4'])
+        Rk4 = float(right['k4'])
         Rk5 = 0
         distCoeffsR = np.array([[Rk1], [Rk2], [Rk3], [Rk4], [Rk5]])
 
@@ -90,8 +90,8 @@ def zed_camera_calibration(
 
         # handle older ZED model conf formats
 
-        Rp1 = float(left['p1'])
-        Rp2 = float(left['p2'])
+        Rp1 = float(right['p1'])
+        Rp2 = float(right['p2'])
         distCoeffsR = np.array(  # noqa: F841
             [[Rk1], [Rk2], [Rk3], [Rp1], [Rp2]])
 

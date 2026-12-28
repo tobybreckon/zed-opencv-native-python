@@ -122,6 +122,23 @@ def get_rectification_maps(Kl, Dl, Kr, Dr, R, T, image_size):
 
 ##########################################################################
 
+# correct for error in VGA factory supplied focal lengths for earlier
+# production ZED cameras (for a given size of full, left + right, image)
+
+
+def correct_vga_focal_length(fx, fy, Q, width, height):
+
+    fx = fx / 2.0
+    fy = fy / 2.0
+    Q[0][3] = -1 * (width / 4)
+    Q[1][3] = -1 * (height / 2)
+    Q[2][3] = fx
+    Q[3][3] = 0  # as Lcx == Rcx
+
+    return fx, fy, Q
+
+##########################################################################
+
 # parse command line arguments for camera ID and config
 
 
@@ -341,12 +358,8 @@ if (camera_calibration_available):
     # correct factory supplied values if specified
 
     if ((args.correct_focal_length) and (camera_mode == "VGA")):
-        fx = fx / 2.0
-        fy = fy / 2.0
-        Q[0][3] = -1 * (width / 4)
-        Q[1][3] = -1 * (height / 2)
-        Q[2][3] = fx
-        Q[3][3] = 0  # as Lcx == Rcx
+        fx, fy, Q = correct_vga_focal_length(fx, fy, Q, width, height)
+
 elif (manual_camera_calibration_available):
     fx, fy, B, Kl, Kr, R, T, Q, Dl, Dr = read_manual_calibration(
         path_to_config_file)
@@ -748,6 +761,12 @@ if (zed_cam.isOpened()):
             if (camera_calibration_available):
                 fx, fy, B, Kl, Kr, R, T, Q = zed_camera_calibration(
                     cam_calibration, camera_mode, width, height)
+
+                # correct factory supplied values if specified
+
+                if ((args.correct_focal_length) and (camera_mode == "VGA")):
+                    fx, fy, Q = correct_vga_focal_length(
+                        fx, fy, Q, width, height)
 
                 # update rectification and depth display to match
 
